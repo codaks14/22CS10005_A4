@@ -1,0 +1,142 @@
+/*
+    Assignment 4 submission
+    Name: Akshat Pandey
+    Roll: 22CS10005
+*/
+
+TABLE
+
++-----+------------------+-----------------------+---------------------------+
+|  p  | No of messages   | No of transmissions   |  avg no of transmissions  |
+|-----+------------------+-----------------------+---------------------------|
+| 0.05 |       227       |         277           |           1.22            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.10 |       227       |         345           |           1.52            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.15 |       227       |         408           |           1.80            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.20 |       227       |         476           |           2.10            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.25 |       227       |         527           |           2.32            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.30 |       227       |         532           |           2.34            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.35 |       227       |         666           |           2.93            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.40 |       227       |         772           |           3.40            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.45 |       227       |         776           |           3.42            |
+|-----+------------------+-----------------------+---------------------------|
+| 0.50 |       227       |         879           |           3.87            |
+|-----+------------------+-----------------------+---------------------------|
+
+Functions
+
+1. k_socket(int domain, int type, int protocol)
+    - Creates a new KTP socket.
+    - Ensures the socket type is SOCK_KTP.
+    - Finds a free socket and initializes the kernel socket (signals semaphores in initksocket to create it).
+    - Returns the KTP socket descriptor on success and -1 on failure.
+
+2. k_bind(int sockfd,struct sockaddr_in *src_addr_1,struct sockaddr_in *dest_addr_1)
+    - Binds a kernel-level socket to a specified source and destination address (through initksocket).
+    - Validates the socket state before binding.
+    - Returns the socket descriptor on success.
+
+3. k_sendto(int sockfd, void *buf,size_t len, int flags,struct sockaddr *dest_addr, socklen_t addrlen)
+    - Checks if the IP/Port of the destination address matches with the IP/Port of the bound address.
+    - Checks if the send buffer is full.
+    - Copies the data to the send buffer.
+    - Returns the number of bytes sent.
+
+4. k_recvfrom(int sockfd, void *buf,size_t len, int flags,struct sockaddr *src_addr, socklen_t *addrlen)
+    - Checks if the receive buffer is empty. If empty then sets the global error variable to ENOMESSAGE and returns -1.
+    - Copies the data from the receive buffer to the user buffer.
+    - Returns the number of bytes received.
+
+5. k_close(int sockfd)
+    - Closes the socket through initksocket.
+    - Changes the socket state to CLOSED and then to FREE.
+
+
+STRUCTURES
+
+1. struct Wnd
+    - Represents a window(send and receive both).
+
+    Fields:
+    - int seq_nos[MAX_SEQUENCE] : Array of sequence numbers with ith index representing ith sequence number.
+    - int size : Size of the window.
+    - int start_seq_no : Sequence number of the first packet in the window.
+
+2. struct KTP_socket_entry
+    - Represents a kernel-level socket.
+
+    Fields:
+    int is_free : Represents the state of the socket( FREE or TO_CREATE or TO_BIND or READY or CLOSED).
+    pid_t pid : Process ID of the process that created the socket.
+    int udp_sock_id : UDP socket ID.
+    struct sockaddr_in src_addr : Source address.
+    struct sockaddr_in dest_addr : Destination address.
+    char send_buf[WINDOW_SIZE][MSG_SIZE] : send buffer which stores the messages to be sent.
+    int send_buf_size : Number of messages in the send buffer.
+    char recv_buf[WINDOW_SIZE][MSG_SIZE] : receive buffer which stores the messages received.
+    int recv_buf_size : Number of messages in the receive buffer.
+    int receive_buffer_pointer : Pointer to the next message to be read from the receive buffer.
+    int receive_buffer_index[WINDOW_SIZE] : Stores if the ith index of the receive buffer is empty or not.
+    int no_space : Represents if there is space in the receive buffer or not.
+    struct Wnd send_window : Send window consisting of the sequence numbers of the packets to be sent.
+    struct Wnd recv_window : Receive window consisting of the sequence numbers of the packets to be received.
+    int message_len[WINDOW_SIZE] : Stores the length of the messages in the receive buffer.
+    time_t last_sent_time[MAX_SEQUENCE] : Stores the time at which the packet with sequence number i was last sent.
+    int transmission_count: Stores the total number of transmissions required to send all the packets.
+
+3. struct packet
+    - Represents a packet that will be sent over the network.
+
+    Fields:
+    - int seq_num : Stores the sequence number of the packet.
+    - int is_ack : Represents if the packet is an ACK or data packet.
+    - int data_size : Stores the length of the data in the packet, or the window size for ACK packets.
+    - char data[MSG_SIZE] : Stores the data in the packet.
+
+
+PROTOCOL 
+
+End-to-End Reliable Flow Control Protocol over UDP sockets using a customized KTP socket.
+
+1. RThread
+    - Receive packets from the UDP socket.
+    - It waits on all the READY sockets over a select call.
+    - If the timeout occurs, it then sends an acknowledgement packet with the updated receive window size.
+    - If the receive buffer is full, it sets the no_space flag.
+    - If the packet is a data packet and this data packet was not received earlier then it stores the data in the receive buffer and sends an ACK packet.
+      Otherwise, it is ignored.
+    - If the packet is an ACK packet, it updates the send window and send buffer according to the ACK packet.
+    - If it is a duplicate ACK it is ignored.
+
+2. SThread
+    - Send packets from the send buffer to the UDP socket.
+    - It waits for T/2 time.
+    - If the timeout occurs, it resends the packets in the send window.
+    - If new data is available in the send buffer, it sends the data.
+
+3. GThread
+    - Garbage collection thread.
+    - It waits for T time.
+    - Cleans the sockets whose processes have been completed.
+
+
+HOW TO RUN THE CODE 
+
+make all
+./initksocket
+./user1 port1 port2 filename       // source port,destination port, filename are to be passed as arguments
+./user2 port1 port2 filename       // source port,destination port, filename are to be passed as arguments....port1 and port2 should be same as passed in user1
+
+
+Example:
+make all
+./initksocket
+./user1 20000 20001 input.txt
+./user2 20000 20001 output.txt
